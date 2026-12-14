@@ -1,7 +1,4 @@
-use crate::{
-    api::{ApiError, Result},
-    usage,
-};
+use crate::api::{ApiError, Result};
 use gateway_plugin_sdk::{call::services::usage::*, client::HostClient};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -24,8 +21,14 @@ pub async fn sync_page(host: &HostClient, input: SyncPage) -> Result<Value> {
             "请选择有效的费用同步范围、Provider 和方式",
         ));
     }
-    let mut filter = usage::filter(input.start_ms, input.end_ms);
-    filter.provider = Some(input.provider);
+    let filter = UsageRecordFilter {
+        start_ms: input.start_ms,
+        end_ms: input.end_ms,
+        provider: Some(input.provider),
+        model: None,
+        account_ref: None,
+        client_key_ref: None,
+    };
     let page = host
         .service::<ListRecords>(ListUsageRecords {
             filter,

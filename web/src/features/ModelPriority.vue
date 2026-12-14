@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { TableColumn } from '@codex-proxy/ui'
-import type { PriorityAccount, PriorityRule } from '../api/model-priority'
-import { ZButton, ZDialog, ZInput, ZScrollbar, ZSelect, ZSwitch, ZTable } from '@codex-proxy/ui'
+import type { UpstreamAccount } from '../api'
+import type { PriorityRule } from '../api/model-priority'
+import { ZButton, ZDialog, ZInput, ZScrollbar, ZSelect, ZSwitch, ZTable, ZTag } from '@codex-proxy/ui'
 import { computed, reactive, watch } from 'vue'
 import { message } from '../api'
 import {
@@ -15,7 +16,7 @@ import PriorityRequests from '../components/PriorityRequests.vue'
 const props = defineProps<{ active: boolean }>()
 const state = reactive({
   rules: [] as PriorityRule[],
-  accounts: [] as PriorityAccount[],
+  accounts: [] as UpstreamAccount[],
   version: null as number | null,
   loaded: false,
   busy: false,
@@ -263,12 +264,17 @@ watch(
         <template #order="{ row }">
           <ol class="priority-summary">
             <li v-for="(id, index) in row.accountIds" :key="id">
-              <span class="muted">{{ index === 0 ? '首选' : `备用 ${index}` }}</span> {{ name(id) }}
+              <ZTag :type="index === 0 ? 'primary' : 'default'" size="small" round>
+                {{ index === 0 ? '首选' : `备用 ${index}` }}
+              </ZTag>
+              <span>{{ name(id) }}</span>
             </li>
           </ol>
         </template>
         <template #enabled="{ row }">
-          {{ row.enabled ? '已启用' : '已停用' }}
+          <ZTag :type="row.enabled ? 'success' : 'default'" size="small" round>
+            {{ row.enabled ? '已启用' : '已停用' }}
+          </ZTag>
         </template>
         <template #actions="{ row }">
           <ZButton size="small" variant="text" :disabled="state.busy" @click="edit(row)">
@@ -464,6 +470,9 @@ watch(
   list-style: none;
 }
 .priority-summary li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   overflow-wrap: anywhere;
 }
 .priority-order {
@@ -477,9 +486,9 @@ watch(
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px;
-  border: 1px solid transparent;
-  border-radius: var(--z-border-radius);
+  padding: 12px 14px;
+  border: 1px solid var(--z-color-border-secondary);
+  border-radius: var(--z-border-radius-lg);
   background: var(--z-color-fill-quaternary);
 }
 .priority-handle {

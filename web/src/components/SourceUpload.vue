@@ -103,7 +103,7 @@ async function clear() {
 </script>
 
 <template>
-  <section class="section source-upload">
+  <section class="section source-upload" :class="{ 'source-upload-loaded': !!filename }">
     <div class="section-heading">
       <div class="section-body source-upload-info">
         <h2>来源文件</h2>
@@ -119,17 +119,23 @@ async function clear() {
           hidden
           :disabled="locked || upload.busy || upload.clearing"
           @change="choose"
-        />
-        <ZButton :disabled="locked || upload.busy || upload.clearing" @click="input?.click()">
+        >
+        <ZButton type="primary" :disabled="locked || upload.busy || upload.clearing" @click="input?.click()">
           选择 CCS 完整 SQL 导出
         </ZButton>
-        <ZButton v-if="upload.busy" variant="text" @click="upload.cancelled = true">取消上传</ZButton>
+        <ZButton v-if="upload.busy" variant="text" @click="upload.cancelled = true">
+          取消上传
+        </ZButton>
         <ZButton v-else-if="sourceId" variant="text" :disabled="locked" :loading="upload.clearing" @click="clear">
           清理来源
         </ZButton>
       </div>
     </div>
-    <p v-if="upload.error" class="error" role="alert">{{ upload.error }}</p>
-    <p v-if="upload.note" class="notice">{{ upload.note }}</p>
+    <p v-if="upload.error" class="error" role="alert">
+      {{ upload.error }}
+    </p>
+    <p v-if="upload.note" class="notice">
+      {{ upload.note }}
+    </p>
   </section>
 </template>

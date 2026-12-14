@@ -48,12 +48,7 @@ pub async fn get<T: DeserializeOwned>(
     match result.record {
         None => Ok((None, None)),
         Some(record) => {
-            let expected_schema_version = if namespace == "upstream_quota" {
-                UPSTREAM_QUOTA_SCHEMA_VERSION
-            } else {
-                1
-            };
-            if record.schema_version != expected_schema_version {
+            if record.schema_version != 1 {
                 return Err(PluginFault::new(ErrorCode::Fault, "状态版本不受支持"));
             }
             let value = serde_json::from_value(record.value)
@@ -62,6 +57,7 @@ pub async fn get<T: DeserializeOwned>(
         }
     }
 }
+
 pub async fn put<T: Serialize>(
     host: &HostClient,
     namespace: &str,

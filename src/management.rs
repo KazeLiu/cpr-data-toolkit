@@ -1,13 +1,13 @@
-//! 插件管理路由注册与来源、用量、定价操作的类型化入口
+//! 插件管理路由注册与来源、定价、权限、路由及主动压缩操作的类型化入口
 
 use crate::{
-    accounts,
+    accounts, active_compaction,
     api::{self, ApiError, Result},
-    cline, history_pricing, host, key_models, model_priority,
+    history_pricing, host, key_models, model_priority,
     model_ua::{self, Configuration, RequestLogs},
     pricing,
     sources::SourceStore,
-    state, statistics, upstream, upstream_pin, usage,
+    state,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use gateway_plugin_sdk::{
@@ -31,35 +31,19 @@ pub fn registration() -> ManagementRegistration {
         "api/keys",
         "api/ua",
         "api/pricing",
-        "api/usage/adjustment",
-        "api/upstream/accounts",
-        "api/upstream/support",
         "api/model-priority",
-        "api/upstream-pin",
-        "api/cline",
-        "api/cline/models",
+        "api/active-compaction",
     ];
     let post = [
-        "api/cline/save",
-        "api/cline/catalog/prepare",
+        "api/active-compaction/save",
         "api/key-models/get",
         "api/key-models/save",
-        "api/upstream-pin/save",
-        "api/upstream-pin/delete",
-        "api/upstream-pin/logs",
-        "api/upstream-pin/logs/detail",
-        "api/upstream-pin/logs/clear",
         "api/models",
         "api/model-priority/lookup",
         "api/model-priority/save",
         "api/model-priority/delete",
         "api/model-priority/logs",
         "api/model-priority/logs/clear",
-        "api/upstream/get",
-        "api/upstream/save",
-        "api/upstream/refresh",
-        "api/upstream/sharing",
-        "api/upstream/sharing/save",
         "api/ua/save",
         "api/ua/preview",
         "api/ua/diagnose",
@@ -69,13 +53,7 @@ pub fn registration() -> ManagementRegistration {
         "api/pricing/preview-sync",
         "api/pricing/sync",
         "api/pricing/community",
-        "api/usage/summary",
-        "api/statistics/metadata",
-        "api/statistics/start",
-        "api/statistics/step",
-        "api/statistics/query",
-        "api/statistics/export",
-        "api/statistics/cancel",
+        "api/pricing/history",
         "api/uploads/start",
         "api/uploads/chunk",
         "api/uploads/finish",
@@ -83,12 +61,6 @@ pub fn registration() -> ManagementRegistration {
         "api/import/preview",
         "api/import/key",
         "api/import/save",
-        "api/import/usage",
-        "api/import/usage/prepare",
-        "api/import/usage/apply",
-        "api/import/usage/discard",
-        "api/usage/adjust",
-        "api/pricing/history",
     ];
     let mut routes = Vec::new();
     for (method, paths) in [("GET", get.as_slice()), ("POST", post.as_slice())] {
@@ -117,37 +89,31 @@ pub fn registration() -> ManagementRegistration {
         pages: vec![ManagementPage {
             id: "toolkit".into(),
             title: "CPR 数据工具箱".into(),
-            description: Some("上游接入与用量管理".into()),
+            description: Some("上游路由、权限、定价与主动压缩管理".into()),
             entry: "web/index.html".into(),
             icon: None,
         }],
         callbacks: vec![],
     }
 }
+
+pub struct Context<'a> {
+    pub sources: &'a SourceStore,
+    pub logs: &'a RequestLogs,
+    pub priority_logs: &'a model_priority::logs::Logs,
+    pub compaction: &'a active_compaction::Runtime,
+}
+
 pub async fn handle(
-    sources: &SourceStore,
-    logs: &RequestLogs,
-    imports: &usage::Imports,
-    priority_logs: &model_priority::logs::Logs,
-    pin_logs: &upstream_pin::Runtime,
-    cline_adapter: &cline::Adapter,
+    context: Context<'_>,
     call: TypedCall<ManagementRequest>,
 ) -> std::result::Result<TypedReply<ManagementResponse>, PluginFault> {
-    match route(
-        sources,
-        logs,
-        imports,
-        priority_logs,
-        pin_logs,
-        cline_adapter,
-        call,
-    )
-    .await
-    {
+    match route(context, call).await {
         Ok(value) => api::reply(200, &value),
         Err(error) => error.reply(),
     }
 }
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct SourceId {
@@ -202,11 +168,6 @@ struct ImportKey {
     candidate_id: String,
 }
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Summary {
-    period: String,
-}
-#[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Community {
     provider: String,
@@ -222,15 +183,13 @@ struct LogQuery {
     offset: usize,
 }
 
-async fn route(
-    sources: &SourceStore,
-    logs: &RequestLogs,
-    imports: &usage::Imports,
-    priority_logs: &model_priority::logs::Logs,
-    pin_logs: &upstream_pin::Runtime,
-    cline_adapter: &cline::Adapter,
-    call: TypedCall<ManagementRequest>,
-) -> Result<Value> {
+async fn route(context: Context<'_>, call: TypedCall<ManagementRequest>) -> Result<Value> {
+    let Context {
+        sources,
+        logs,
+        priority_logs,
+        compaction,
+    } = context;
     if !call.request.query.is_empty()
         || call.payload.len() > 512 * 1024
         || (call.request.method == "GET" && !call.payload.is_empty())
@@ -244,45 +203,14 @@ async fn route(
         .clone()
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     match (call.request.method.as_str(), call.request.path.as_str()) {
-        ("POST", "api/statistics/metadata") => statistics::metadata(api::decode(&call.payload)?),
-        ("POST", "api/statistics/start") => statistics::start(api::decode(&call.payload)?).await,
-        ("POST", "api/statistics/step") => {
-            statistics::step(host, api::decode(&call.payload)?).await
-        }
-        ("POST", "api/statistics/query") => {
-            statistics::query(host, api::decode(&call.payload)?).await
-        }
-        ("POST", "api/statistics/export") => {
-            statistics::export(host, api::decode(&call.payload)?).await
-        }
-        ("POST", "api/statistics/cancel") => statistics::cancel(api::decode(&call.payload)?).await,
-        ("GET", "api/cline") => cline_adapter.get(host).await,
-        ("GET", "api/cline/models") => cline::catalog::models(host).await,
-        ("POST", "api/cline/save") => cline_adapter.save(host, api::decode(&call.payload)?).await,
-        ("POST", "api/cline/catalog/prepare") => {
-            cline::catalog::prepare(host, api::decode(&call.payload)?).await
+        ("GET", "api/active-compaction") => active_compaction::get(host, compaction).await,
+        ("POST", "api/active-compaction/save") => {
+            active_compaction::save(host, compaction, api::decode(&call.payload)?).await
         }
         ("POST", "api/key-models/get") => key_models::get(host, api::decode(&call.payload)?).await,
         ("POST", "api/key-models/save") => {
             key_models::save(host, api::decode(&call.payload)?).await
         }
-        ("GET", "api/upstream-pin") => upstream_pin::get(host, pin_logs).await,
-        ("POST", "api/upstream-pin/save") => {
-            upstream_pin::save(host, pin_logs, api::decode(&call.payload)?).await
-        }
-        ("POST", "api/upstream-pin/delete") => {
-            upstream_pin::delete(host, pin_logs, api::decode(&call.payload)?).await
-        }
-        ("POST", "api/upstream-pin/logs") => {
-            let request: LogQuery = api::decode(&call.payload)?;
-            pin_logs.page(request.offset)
-        }
-        ("POST", "api/upstream-pin/logs/clear") => {
-            require_empty_object(&call.payload)?;
-            pin_logs.clear();
-            Ok(json!({"cleared":true}))
-        }
-        ("POST", "api/upstream-pin/logs/detail") => pin_logs.detail(api::decode(&call.payload)?),
         ("POST", "api/model-priority/logs") => {
             let request: LogQuery = api::decode(&call.payload)?;
             Ok(serde_json::to_value(
@@ -303,21 +231,6 @@ async fn route(
         }
         ("POST", "api/model-priority/delete") => {
             model_priority::delete(host, api::decode(&call.payload)?).await
-        }
-        ("GET", "api/upstream/support") => {
-            Ok(serde_json::to_value(upstream::support::get(host).await?)?)
-        }
-        ("GET", "api/upstream/accounts") => upstream::accounts(host).await,
-        ("POST", "api/upstream/get") => upstream::get(host, api::decode(&call.payload)?).await,
-        ("POST", "api/upstream/save") => upstream::save(host, api::decode(&call.payload)?).await,
-        ("POST", "api/upstream/refresh") => {
-            upstream::refresh(host, api::decode(&call.payload)?).await
-        }
-        ("POST", "api/upstream/sharing") => {
-            upstream::sharing(host, api::decode(&call.payload)?).await
-        }
-        ("POST", "api/upstream/sharing/save") => {
-            upstream::save_sharing(host, api::decode(&call.payload)?).await
         }
         ("GET", "api/keys") => {
             let mut keys = Vec::new();
@@ -427,20 +340,6 @@ async fn route(
             )
         }
         ("GET", "api/pricing") => pricing::catalog(host).await,
-        ("GET", "api/usage/adjustment") => usage::pending_adjustment(host).await,
-        ("POST", "api/usage/adjust") => {
-            let _guard = sources.import_lock.lock().await;
-            usage::adjust(host, api::decode(&call.payload)?).await
-        }
-        ("POST", "api/import/usage/prepare") => {
-            let options: usage::ImportOptions = api::decode(&call.payload)?;
-            let source = sources.get(&options.source_id).await?;
-            imports.prepare(host, &source, options).await
-        }
-        ("POST", "api/import/usage/apply") => {
-            imports.apply(host, api::decode(&call.payload)?).await
-        }
-        ("POST", "api/import/usage/discard") => imports.discard(api::decode(&call.payload)?).await,
         ("POST", "api/pricing/history") => {
             let _guard = sources.import_lock.lock().await;
             history_pricing::sync_page(host, api::decode(&call.payload)?).await
@@ -467,17 +366,6 @@ async fn route(
             )
             .await
         }
-        ("POST", "api/usage/summary") => {
-            let request: Summary = api::decode(&call.payload)?;
-            if !matches!(request.period.as_str(), "today" | "7d" | "30d") {
-                return Err(ApiError::invalid("统计范围无效"));
-            }
-            let (tokens, requests) =
-                usage::read_summary(host, &format!("period={}", request.period)).await?;
-            Ok(
-                json!({"period":request.period,"tokens":tokens.to_string(),"requests":requests.to_string()}),
-            )
-        }
         ("POST", "api/uploads/start") => {
             let request: UploadStart = api::decode(&call.payload)?;
             let id = sources.start(request.size).await?;
@@ -496,9 +384,7 @@ async fn route(
         ("POST", "api/uploads/finish") => {
             let request: SourceId = api::decode(&call.payload)?;
             let source = sources.finish(&request.source_id).await?;
-            Ok(
-                json!({"sourceId":request.source_id,"providers":source.candidates.len(),"usageGroups":source.usage.groups.len()}),
-            )
+            Ok(json!({"sourceId":request.source_id,"providers":source.candidates.len()}))
         }
         ("POST", "api/uploads/cancel") => {
             let request: SourceId = api::decode(&call.payload)?;
@@ -521,24 +407,17 @@ async fn route(
             let source = sources.get(&request.source_id).await?;
             accounts::import(host, &source, request.selections).await
         }
-        ("POST", "api/import/usage") => {
-            let request: usage::PreviewPage = api::decode(&call.payload)?;
-            let source = if request.task_id.is_none() {
-                Some(sources.get(&request.options.source_id).await?)
-            } else {
-                None
-            };
-            imports.preview(source.as_deref(), request).await
-        }
         _ => Err(ApiError::new(404, "not_found", "未找到插件接口")),
     }
 }
+
 fn headers_view(headers: &[MiddlewareHeader]) -> Vec<Value> {
     headers
         .iter()
         .map(|h| json!({"name":h.name,"value":String::from_utf8_lossy(&h.value)}))
         .collect()
 }
+
 fn require_empty_object(bytes: &[u8]) -> Result<()> {
     if api::decode::<Value>(bytes)? != json!({}) {
         Err(ApiError::invalid("此操作不接受附加参数"))

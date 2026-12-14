@@ -76,6 +76,22 @@ export function message(error: unknown): string {
   return error instanceof Error ? error.message : '操作未完成'
 }
 
+export interface UpstreamAccount {
+  id: string
+  provider: string
+  name: string
+  enabled: boolean
+}
+export function account(value: unknown): UpstreamAccount {
+  const row = object(value)
+  return {
+    id: text(row.id),
+    provider: text(row.provider),
+    name: text(row.name),
+    enabled: boolean(row.enabled),
+  }
+}
+
 export interface Rule {
   id: string
   enabled: boolean
@@ -336,224 +352,6 @@ export function operationResults(value: unknown): OperationResult[] {
     }
   })
 }
-export interface UsageGroup {
-  granularity: string
-  appType: string
-  providerId: string
-  model: string
-  requestModel: string | null
-  pricingModel: string | null
-  dataSources: (string | null)[]
-  inputTokenSemantics: number[]
-  date: string | null
-  firstTimeSeconds: string | null
-  lastTimeSeconds: string | null
-  requests: string
-  successes: string
-  inputTokens: string | null
-  rawInputTokens: string | null
-  outputTokens: string | null
-  cacheReadTokens: string | null
-  cacheWriteTokens: string | null
-  totalTokens: string | null
-  originalCostUsd: string | null
-}
-export interface UsageOptions {
-  sourceId: string
-  sourceName: string
-  timezone: string
-  app: string | null
-  model: string
-  startTime: string | null
-  endTime: string | null
-}
-export interface DuplicateCandidate {
-  id: string
-  startedAtMs: number
-  completedAtMs: number
-  deltaMs: number
-  input: string
-  output: string
-  cacheRead: string | null
-  cacheWrite: string | null
-}
-export interface UsageEvidence {
-  sourceId: string
-  app: string
-  provider: string
-  model: string
-  date: string | null
-  sourceTimeMs: number | null
-  input: string | null
-  output: string | null
-  cacheRead: string | null
-  cacheWrite: string | null
-  excluded: boolean
-  reason: string
-  candidateCount: number
-  candidates: DuplicateCandidate[]
-}
-function signedInteger(value: unknown): number {
-  return typeof value === 'number' && Number.isSafeInteger(value) ? value : invalid()
-}
-export const getUsage = (
-  options: UsageOptions,
-  offset: number,
-  taskId: string | null = null,
-  reviewOffset = 0,
-) =>
-  request('POST', 'api/import/usage', { options, offset, taskId, reviewOffset }, (value) => {
-    const r = object(value)
-    return {
-      total: integer(r.total),
-      detailRows: text(r.detailRows),
-      excludedDuplicates: text(r.excludedDuplicates),
-      rollupRows: text(r.rollupRows),
-      warnings: array(r.warnings, text),
-      totals: {
-        requests: nullable(object(r.totals).requests),
-        tokens: nullable(object(r.totals).tokens),
-        costUsd: nullable(object(r.totals).costUsd),
-      },
-      evidenceTotal: integer(r.evidenceTotal),
-      evidence: array(r.evidence, (value): UsageEvidence => {
-        const item = object(value)
-        return {
-          sourceId: text(item.sourceId),
-          app: text(item.app),
-          provider: text(item.provider),
-          model: text(item.model),
-          date: nullable(item.date),
-          sourceTimeMs: item.sourceTimeMs === null ? null : signedInteger(item.sourceTimeMs),
-          input: nullable(item.input),
-          output: nullable(item.output),
-          cacheRead: nullable(item.cacheRead),
-          cacheWrite: nullable(item.cacheWrite),
-          excluded: boolean(item.excluded),
-          reason: text(item.reason),
-          candidateCount: integer(item.candidateCount),
-          candidates: array(item.candidates, (value): DuplicateCandidate => {
-            const candidate = object(value)
-            return {
-              id: text(candidate.id),
-              startedAtMs: signedInteger(candidate.startedAtMs),
-              completedAtMs: signedInteger(candidate.completedAtMs),
-              deltaMs: signedInteger(candidate.deltaMs),
-              input: text(candidate.input),
-              output: text(candidate.output),
-              cacheRead: nullable(candidate.cacheRead),
-              cacheWrite: nullable(candidate.cacheWrite),
-            }
-          }),
-        }
-      }),
-      groups: array(r.groups, (value): UsageGroup => {
-        const g = object(value)
-        return {
-          granularity: text(g.granularity),
-          appType: text(g.appType),
-          providerId: text(g.providerId),
-          model: text(g.model),
-          requestModel: nullable(g.requestModel),
-          pricingModel: nullable(g.pricingModel),
-          dataSources: array(g.dataSources, nullable),
-          inputTokenSemantics: array(g.inputTokenSemantics, (value) =>
-            typeof value === 'number' && Number.isSafeInteger(value) ? value : invalid(),
-          ),
-          date: nullable(g.date),
-          firstTimeSeconds: nullable(g.firstTimeSeconds),
-          lastTimeSeconds: nullable(g.lastTimeSeconds),
-          requests: text(g.requests),
-          successes: text(g.successes),
-          inputTokens: nullable(g.inputTokens),
-          rawInputTokens: nullable(g.rawInputTokens),
-          outputTokens: nullable(g.outputTokens),
-          cacheReadTokens: nullable(g.cacheReadTokens),
-          cacheWriteTokens: nullable(g.cacheWriteTokens),
-          totalTokens: nullable(g.totalTokens),
-          originalCostUsd: nullable(g.originalCostUsd),
-        }
-      }),
-    }
-  })
-export const getSummary = (period: string) =>
-  request('POST', 'api/usage/summary', { period }, (value) => {
-    const r = object(value)
-    const tokens = text(r.tokens)
-    const requests = text(r.requests)
-    if (!/^\d+$/.test(tokens) || !/^\d+$/.test(requests)) return invalid()
-    return { tokens, requests, period: text(r.period) }
-  })
-
-export interface UsageTask {
-  taskId: string
-  offset: number
-  total: number
-  imported: number
-  removed: number
-  updated: number
-  preserved: number
-  filtered: number
-  excluded: number
-  uncertain: number
-  options: UsageOptions
-  done: boolean
-}
-function usageTask(value: unknown): UsageTask {
-  const r = object(value)
-  return {
-    taskId: text(r.taskId),
-    offset: integer(r.offset),
-    total: integer(r.total),
-    imported: integer(r.imported),
-    removed: integer(r.removed),
-    updated: integer(r.updated),
-    preserved: integer(r.preserved),
-    filtered: integer(r.filtered),
-    excluded: integer(r.excluded),
-    uncertain: integer(r.uncertain),
-    options: (() => {
-      const options = object(r.options)
-      return {
-        sourceId: text(options.sourceId),
-        sourceName: text(options.sourceName),
-        timezone: text(options.timezone),
-        app: nullable(options.app),
-        model: text(options.model),
-        startTime: nullable(options.startTime),
-        endTime: nullable(options.endTime),
-      }
-    })(),
-    done: boolean(r.done),
-  }
-}
-export const prepareUsage = (options: UsageOptions) =>
-  request('POST', 'api/import/usage/prepare', options, usageTask)
-export const applyUsage = (taskId: string, offset: number, options: UsageOptions) =>
-  request('POST', 'api/import/usage/apply', { taskId, offset, options }, usageTask)
-export const discardUsage = (taskId: string) =>
-  request('POST', 'api/import/usage/discard', { taskId }, (value) => boolean(object(value).cleared))
-
-export interface Adjustment {
-  id: string
-  atMs: number
-  tokens: string
-  requests: string
-}
-export const getPendingAdjustment = () =>
-  request('GET', 'api/usage/adjustment', undefined, (value): Adjustment | null => {
-    const pending = object(value).pending
-    if (pending === null) return null
-    const r = object(pending)
-    return {
-      id: text(r.id),
-      atMs: integer(r.atMs),
-      tokens: text(r.tokens),
-      requests: text(r.requests),
-    }
-  })
-export const saveAdjustment = (command: Adjustment) =>
-  request('POST', 'api/usage/adjust', command, (value) => boolean(object(value).saved))
 
 export interface HistoryFilter {
   startMs: number

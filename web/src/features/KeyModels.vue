@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { TableColumn } from '@codex-proxy/ui'
 import type { Key } from '../api'
-import { ZButton, ZCheckbox, ZDialog, ZInput, ZSelect, ZSwitch, ZTable } from '@codex-proxy/ui'
+import { ZButton, ZCheckbox, ZDialog, ZInput, ZSelect, ZSwitch, ZTable, ZTag } from '@codex-proxy/ui'
 import { computed, reactive, watch } from 'vue'
 import { getKeys, getModels, message } from '../api'
 import { getKeyModels, saveKeyModels } from '../api/key-models'
@@ -208,7 +208,15 @@ watch(() => props.active, (active) => {
         <template #allowed="{ row }">
           <ZCheckbox :model-value="selected.has(row.id)" :disabled="state.busy || (!selected.has(row.id) && state.models.length >= 1000)" :aria-label="`允许 ${row.id}`" @update:model-value="toggle(row.id, $event)" />
         </template>
-        <template #available="{ row }">{{ row.available ? '当前目录可见' : state.catalogLoaded ? '当前目录未列出，保留选择' : '目录状态未确认' }}</template>
+        <template #available="{ row }">
+          <ZTag
+            :type="row.available ? 'success' : state.catalogLoaded ? 'warning' : 'default'"
+            size="small"
+            round
+          >
+            {{ row.available ? '当前目录可见' : state.catalogLoaded ? '当前目录未列出，保留选择' : '目录状态未确认' }}
+          </ZTag>
+        </template>
       </ZTable>
       <TablePagination :offset="state.offset" :total="rows.length" :page-size="50" :busy="state.busy" @change="state.offset = $event" />
     </section>

@@ -1,27 +1,10 @@
-import { array, boolean, integer, nullable, object, request, text, version } from './index'
-
-export interface PriorityAccount {
-  id: string
-  provider: string
-  name: string
-  enabled: boolean
-}
+import { account, array, boolean, integer, nullable, object, request, text, version } from './index'
 
 export interface PriorityRule {
   provider: string
   model: string
   enabled: boolean
   accountIds: string[]
-}
-
-function account(value: unknown): PriorityAccount {
-  const row = object(value)
-  return {
-    id: text(row.id),
-    provider: text(row.provider),
-    name: text(row.name),
-    enabled: boolean(row.enabled),
-  }
 }
 
 function rule(value: unknown): PriorityRule {

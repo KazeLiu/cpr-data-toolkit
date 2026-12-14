@@ -6,6 +6,7 @@ use crate::{
 };
 use gateway_plugin_sdk::{
     ErrorCode,
+    call::data::{AccountFacts, AccountFactsQuery},
     call::host::{
         AuthCredential, AuthGetRequest, AuthListRequest, AuthListResult, AuthSaveRequest,
         AuthSaveResult, CredentialFacts,
@@ -16,6 +17,48 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    pub id: String,
+    provider: String,
+    pub name: String,
+    enabled: bool,
+}
+
+impl From<AccountFacts> for Account {
+    fn from(value: AccountFacts) -> Self {
+        Self {
+            id: value.account_id,
+            provider: value.provider_id,
+            name: value.name,
+            enabled: value.enabled,
+        }
+    }
+}
+
+pub async fn directory(host: &HostClient, provider: Option<String>) -> Result<Vec<Account>> {
+    let mut cursor = None;
+    let mut accounts = Vec::new();
+    loop {
+        let page = host
+            .account_facts(AccountFactsQuery {
+                provider_id: provider.clone(),
+                cursor,
+                limit: 200,
+            })
+            .await?;
+        accounts.extend(page.accounts.into_iter().map(Account::from));
+        if accounts.len() > 5000 {
+            return Err(ApiError::invalid("账号目录超过 5000 项，请缩小账号范围"));
+        }
+        match page.next_cursor {
+            Some(next) => cursor = Some(next),
+            None => return Ok(accounts),
+        }
+    }
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

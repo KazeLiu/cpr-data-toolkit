@@ -3,16 +3,13 @@
 pub mod logs;
 
 use crate::{
-    account_models,
+    account_models, accounts,
     api::{ApiError, Result},
     state,
 };
 use gateway_plugin_sdk::{
     PluginFault,
-    call::{
-        data::{AccountFacts, AccountFactsQuery},
-        policy::{AccountScheduleDecision, AccountScheduleRequest},
-    },
+    call::policy::{AccountScheduleDecision, AccountScheduleRequest},
     client::{HostClient, TypedCall, TypedReply},
 };
 use serde::{Deserialize, Serialize};
@@ -60,26 +57,6 @@ pub struct Lookup {
     model: String,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct Account {
-    id: String,
-    provider: String,
-    name: String,
-    enabled: bool,
-}
-
-impl From<AccountFacts> for Account {
-    fn from(value: AccountFacts) -> Self {
-        Self {
-            id: value.account_id,
-            provider: value.provider_id,
-            name: value.name,
-            enabled: value.enabled,
-        }
-    }
-}
-
 fn valid_text(value: &str, maximum: usize) -> bool {
     !value.is_empty()
         && value.len() <= maximum
@@ -101,31 +78,9 @@ async fn load(host: &HostClient) -> std::result::Result<(Option<u64>, Configurat
     Ok((version, value.unwrap_or_default()))
 }
 
-async fn accounts(host: &HostClient, provider: Option<String>) -> Result<Vec<Account>> {
-    let mut cursor = None;
-    let mut accounts = Vec::new();
-    loop {
-        let page = host
-            .account_facts(AccountFactsQuery {
-                provider_id: provider.clone(),
-                cursor,
-                limit: 200,
-            })
-            .await?;
-        accounts.extend(page.accounts.into_iter().map(Account::from));
-        if accounts.len() > 5000 {
-            return Err(ApiError::invalid("账号目录超过 5000 项，请缩小账号范围"));
-        }
-        match page.next_cursor {
-            Some(next) => cursor = Some(next),
-            None => return Ok(accounts),
-        }
-    }
-}
-
 pub async fn get(host: &HostClient) -> Result<Value> {
     let (version, value) = load(host).await?;
-    let accounts = accounts(host, None).await?;
+    let accounts = accounts::directory(host, None).await?;
     Ok(json!({"version": version, "rules": value.rules, "accounts": accounts}))
 }
 
@@ -189,7 +144,7 @@ async fn has_model(host: &HostClient, account_id: &str, model: &str) -> Result<b
 
 pub async fn lookup(host: &HostClient, input: Lookup) -> Result<Value> {
     validate_target(&input.provider, &input.model)?;
-    let accounts = accounts(host, Some(input.provider.clone())).await?;
+    let accounts = accounts::directory(host, Some(input.provider.clone())).await?;
     // 单账号目录失败单独返回，整体查询受期限限制
     tokio::time::timeout(std::time::Duration::from_secs(25), async {
         let mut pending = accounts.into_iter();

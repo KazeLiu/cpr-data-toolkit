@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import type { TableColumn } from '@codex-proxy/ui'
-import type { PriorityAccount, PriorityLog } from '../api/model-priority'
+import type { UpstreamAccount } from '../api'
+import type { PriorityLog } from '../api/model-priority'
 import { ZButton, ZTable } from '@codex-proxy/ui'
 import { reactive, watch } from 'vue'
 import { message } from '../api'
 import { clearPriorityLogs, getPriorityLogs } from '../api/model-priority'
-import TablePagination from './TablePagination.vue'
 import { formatDateTime } from '../dates'
+import TablePagination from './TablePagination.vue'
 
-const props = defineProps<{ active: boolean, accounts: PriorityAccount[] }>()
+const props = defineProps<{ active: boolean, accounts: UpstreamAccount[] }>()
 const logs = reactive({
   entries: [] as PriorityLog[],
   offset: 0,

@@ -3,8 +3,8 @@
   "publisher": "kazeliu",
   "name": "cpr-data-toolkit",
   "displayName": "CPR 数据工具箱",
-  "version": "3.1.0",
-  "description": "上游接入与用量管理",
+  "version": "3.2.0",
+  "description": "上游路由、权限、定价与主动压缩管理",
   "license": "UNLICENSED",
   "engines": { "codex-proxy-rs": ">=3.51.0, <4.0.0" },
   "main": "bin/plugin",
@@ -13,15 +13,15 @@
     "type": "object",
     "properties": {
       "clineAccountIds": {
-        "title": "Cline 转换账号 ID",
-        "description": "从插件 Cline 接入页复制配置并应用，留空时不接管任何账号",
+        "title": "旧版 Cline 转换账号 ID（已停用）",
+        "description": "仅保留旧实例配置，不再接管账号",
         "type": "array",
         "maxItems": 100,
         "uniqueItems": true,
         "items": { "type": "string", "minLength": 1, "maxLength": 256 }
       },
       "clineCatalog": {
-        "title": "ClinePass 模型列表替换",
+        "title": "旧版 ClinePass 模型列表替换（已停用）",
         "type": "object",
         "required": ["modelIds", "originalModels"],
         "additionalProperties": false,
@@ -50,18 +50,11 @@
   },
   "contributes": {
     "management": { "version": 2 },
-    "maintenance": { "version": 1 },
     "scheduler": { "version": 4 },
     "observer": { "version": 2 },
-    "model_catalog": { "version": 2 },
-    "upstream_adapter": {
-      "version": 5,
-      "inputFormats": ["openai"],
-      "outputFormats": ["openai"]
-    },
     "middleware": {
       "version": 6,
-      "stages": ["http", "request", "attempt", "outbound"],
+      "stages": ["request", "attempt", "outbound"],
       "inputFormats": ["openai"],
       "outputFormats": ["openai"]
     }
@@ -325,6 +318,28 @@
       "maximumRecords": 1,
       "maximumBytes": 4096,
       "maximumValueBytes": 4096,
+      "migratesFrom": []
+    },
+    {
+      "namespace": "active_compaction",
+      "schemaVersion": 1,
+      "schema": {
+        "type": "object",
+        "required": ["enabled", "accountIds"],
+        "additionalProperties": false,
+        "properties": {
+          "enabled": { "type": "boolean" },
+          "accountIds": {
+            "type": "array",
+            "maxItems": 1000,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1, "maxLength": 256 }
+          }
+        }
+      },
+      "maximumRecords": 1,
+      "maximumBytes": 65536,
+      "maximumValueBytes": 65536,
       "migratesFrom": []
     }
   ]

@@ -256,7 +256,6 @@ pub async fn load(
 }
 pub async fn outbound(
     logs: &RequestLogs,
-    pins: &crate::upstream_pin::Runtime,
     call: OutboundCall,
 ) -> std::result::Result<OutboundRequest, PluginFault> {
     // outbound 已完成宿主账号画像和默认头生成，不能用 request 阶段的入站头冒充
@@ -280,8 +279,7 @@ pub async fn outbound(
     if entry.model.is_some() {
         entry.status = LogStatus::Unmatched;
     }
-    // 先完成后续出站准备（包括本插件的 DeepSeek 钉选），再应用 UA，返回实际准备好的头
-    let mut request = match crate::upstream_pin::outbound(pins, call).await {
+    let mut request = match call.next.run(call.request).await {
         Ok(request) => request,
         Err(error) => {
             entry.next_failed = true;
@@ -289,35 +287,16 @@ pub async fn outbound(
             return Err(error);
         }
     };
-    if entry.model.is_some() {
-        if let Some(rule) = config.rewrite(entry.model.as_deref(), &mut request.head.headers) {
-            entry.rule = Some(MatchedRule {
-                id: rule.id.clone(),
-                keyword: rule.keyword.clone(),
-            });
-            entry.status = LogStatus::Rewritten;
-        }
+    if entry.model.is_some()
+        && let Some(rule) = config.rewrite(entry.model.as_deref(), &mut request.head.headers)
+    {
+        entry.rule = Some(MatchedRule {
+            id: rule.id.clone(),
+            keyword: rule.keyword.clone(),
+        });
+        entry.status = LogStatus::Rewritten;
     }
     entry.after = Some(IdentityHeaders::capture(&request.head.headers));
     logs.record(entry).await;
     Ok(request)
-}
-
-// 自有 Cline 转换不经过原生 Provider 出站链，保留该路径的 UA 改写，但不伪造宿主画像日志
-pub async fn adapter_headers(
-    host: &HostClient,
-    model: &str,
-    headers: &mut Vec<(String, Vec<u8>)>,
-) -> std::result::Result<(), PluginFault> {
-    let (_, config) = load(host).await?;
-    let mut values = headers
-        .drain(..)
-        .map(|(name, value)| MiddlewareHeader { name, value })
-        .collect();
-    config.rewrite(Some(model), &mut values);
-    *headers = values
-        .into_iter()
-        .map(|header| (header.name, header.value))
-        .collect();
-    Ok(())
 }
