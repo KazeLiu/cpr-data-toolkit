@@ -1,10 +1,12 @@
 # CPR 数据工具箱
 
-CPR 数据工具箱为 Codex Proxy RS 提供主动压缩、模型上游优先级、下游模型权限、模型 UA、批量定价和 API密钥导入。当前版本为 **3.2**（包内 `3.2.0`），要求 CPR 3.51.0 及以上兼容的 3.x 宿主。SDK 与打包 CLI 固定到 [CPR v3.54.4 的提交 `c99bf1ac`](https://github.com/zyycn/codex-proxy-rs/commit/c99bf1ac35be6dc50393893f0dfec30444d7991b)。
+CPR 数据工具箱为 Codex Proxy RS 提供主动压缩、模型上游优先级、下游模型权限、模型 UA、批量定价和 API密钥导入。当前版本为 **3.3**（包内 `3.3.0`），要求 CPR 3.70.0 及以上支持 RPC v9 和 middleware v7 的 3.x 宿主。SDK 与打包 CLI 固定到 [CPR v3.70.0 的提交 `e110812f`](https://github.com/zyycn/codex-proxy-rs/commit/e110812fe1b6726459ce709ec11e7cb4f59c9643)。
 
-**3.2 已取消上游额度与分享、CC-Switch 用量导入、用量调整、用量统计及 Cline 接入。** 仍依赖这些功能的用户建议暂留 [3.1](https://github.com/KazeLiu/cpr-data-toolkit/releases/tag/v3.1.0)。升级前请停用依赖 Cline 转换或钉选的账号，核对[功能变更](docs/releases/3.2.md)和[安装与回退步骤](docs/installation.md)。
+**[CPR 3.70.0](https://github.com/zyycn/codex-proxy-rs/releases/tag/v3.70.0) 无法加载旧版工具箱。** 请在原实例切换到 3.3，确认下游模型权限等绑定生效后再恢复相关流量。[查看安装与回退步骤](docs/installation.md)
 
-[下载 3.2 安装包](https://github.com/KazeLiu/cpr-data-toolkit/releases/tag/v3.2.0)
+自 3.2 起已取消上游额度与分享、CC-Switch 用量导入、用量调整、用量统计及 Cline 接入。仍依赖这些功能的用户需保留兼容的旧宿主和工具箱 3.1，详见[功能变更](docs/releases/3.2.md)。
+
+[下载 3.3 安装包](https://github.com/KazeLiu/cpr-data-toolkit/releases/tag/v3.3.0) · [查看升级说明](docs/releases/3.3.md)
 
 阅读入口：
 
@@ -46,7 +48,7 @@ CPR 数据工具箱为 Codex Proxy RS 提供主动压缩、模型上游优先级
 
 日志在插件进程内存保留最近 200 条请求，每页 25 条，每条最多保留最近 32 次选择，可主动清空，重启后清空。同一次尝试的容量重选只保留最后决定。完成事件为有界实时投递，丢失时可能持续显示等待，不能作为完整历史账本；可按时间和请求模型名称对照宿主记录。内部关联 ID 保留，但页面不展示。日志不保存凭据、请求正文或上游错误正文
 
-模型上游优先级与最近请求从 1.5 起提供，仅支持 RPC v7
+多节点部署时，最近请求和 UA 日志只显示当前插件进程收到的记录。
 
 ## 配置模型 UA
 
@@ -108,11 +110,11 @@ cargo build --release --locked --target $target
 打包 CLI 与 SDK 使用同一固定提交：
 
 ```powershell
-cargo install --locked --git https://github.com/zyycn/codex-proxy-rs.git --rev c99bf1ac35be6dc50393893f0dfec30444d7991b codex-proxy-plugin-cli --root .tools/plugin-cli-v3.54.4
-.tools/plugin-cli-v3.54.4/bin/cpr-plugin package --manifest plugin.json --binary "target/$target/release/cpr-data-toolkit" --target $target --resource-map web=web/dist --output-dir dist
+cargo install --locked --git https://github.com/zyycn/codex-proxy-rs.git --rev e110812fe1b6726459ce709ec11e7cb4f59c9643 codex-proxy-plugin-cli --root .tools/plugin-cli-v3.70.0
+.tools/plugin-cli-v3.70.0/bin/cpr-plugin package --manifest plugin.json --binary "target/$target/release/cpr-data-toolkit" --target $target --resource-map web=web/dist --output-dir dist
 ```
 
-该版本 CLI 支持 `x86_64-unknown-linux-gnu`、`aarch64-unknown-linux-gnu` 和 `aarch64-apple-darwin`，没有 Windows 原生包目标。资源映射将 `web/dist` 中的三个页面文件放入包内 `web/`；输出包位于 `dist/`。详见[固定版本打包合同](https://github.com/zyycn/codex-proxy-rs/blob/c99bf1ac35be6dc50393893f0dfec30444d7991b/backend/apps/plugin-cli/README.md)。
+该版本 CLI 支持 `x86_64-unknown-linux-gnu`、`aarch64-unknown-linux-gnu` 和 `aarch64-apple-darwin`，没有 Windows 原生包目标。资源映射将 `web/dist` 中的三个页面文件放入包内 `web/`，输出包位于 `dist/`。详见[固定版本打包合同](https://github.com/zyycn/codex-proxy-rs/blob/e110812fe1b6726459ce709ec11e7cb4f59c9643/backend/apps/plugin-cli/README.md)。
 
 ### 本机 Windows 交叉构建
 
@@ -125,7 +127,7 @@ $env:CARGO_ZIGBUILD_ZIG_PATH = "$PWD/.tools/zig-pypi/ziglang/zig.exe"
 $env:CARGO_ZIGBUILD_CACHE_DIR = "$PWD/.tools/zig-cache"
 $target = 'x86_64-unknown-linux-gnu'
 cargo +1.99.1 zigbuild --release --locked --target "${target}.2.17"
-.tools/plugin-cli-v3.54.4/bin/cpr-plugin.exe package --manifest plugin.json --binary "target/$target/release/cpr-data-toolkit" --target $target --resource-map web=web/dist --output-dir dist
+.tools/plugin-cli-v3.70.0/bin/cpr-plugin.exe package --manifest plugin.json --binary "target/$target/release/cpr-data-toolkit" --target $target --resource-map web=web/dist --output-dir dist
 ```
 
 构建 Linux ARM64 时将 `$target` 改为 `aarch64-unknown-linux-gnu`。提交依赖锁文件，保留固定下载地址与包完整性记录。
@@ -138,7 +140,7 @@ cargo +1.99.1 zigbuild --release --locked --target "${target}.2.17"
 
 多平台构建使用 `.github/workflows/package.yml`，在 GitHub Actions 手动运行「Build release packages」，选择待发布提交所在分支。工作流只构建产物，不自动发布；前端资源构建一次后供三个平台使用，Rust、SDK、CLI 和构建工具版本固定，Linux 使用 glibc 2.17 目标。下载对应构建产物后，通过 GitHub CLI 将安装包附到 Release。
 
-实际发行物和已验证平台以对应 Release 附件与说明为准。RPC v7 安装、接口缺失提示和真实上游链路仍需在目标宿主验收
+实际发行物和已验证平台以对应 Release 附件与说明为准。RPC v9 握手、实例切换和真实上游链路仍需在目标宿主验收。
 
 ## 鸣谢
 

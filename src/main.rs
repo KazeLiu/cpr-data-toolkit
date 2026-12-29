@@ -34,7 +34,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let observation_logs = Arc::clone(&priority_logs);
     let middleware_logs = Arc::clone(&logs);
     let compaction = Arc::new(active_compaction::Runtime::default());
-    let compaction_middleware = Arc::clone(&compaction);
     let cleanup = Arc::clone(&sources);
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
@@ -72,7 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?
         .middleware(move |call: gateway_plugin_sdk::client::MiddlewareCall| {
             let logs = Arc::clone(&middleware_logs);
-            let compaction = Arc::clone(&compaction_middleware);
+            let compaction = Arc::clone(&compaction);
             async move {
                 match call {
                     gateway_plugin_sdk::client::MiddlewareCall::Outbound(call) => {
@@ -96,14 +95,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let sources = Arc::clone(&sources);
             let logs = Arc::clone(&logs);
             let priority_logs = Arc::clone(&priority_logs);
-            let compaction = Arc::clone(&compaction);
             async move {
                 management::handle(
                     management::Context {
                         sources: &sources,
                         logs: &logs,
                         priority_logs: &priority_logs,
-                        compaction: &compaction,
                     },
                     call,
                 )

@@ -101,7 +101,6 @@ pub struct Context<'a> {
     pub sources: &'a SourceStore,
     pub logs: &'a RequestLogs,
     pub priority_logs: &'a model_priority::logs::Logs,
-    pub compaction: &'a active_compaction::Runtime,
 }
 
 pub async fn handle(
@@ -188,7 +187,6 @@ async fn route(context: Context<'_>, call: TypedCall<ManagementRequest>) -> Resu
         sources,
         logs,
         priority_logs,
-        compaction,
     } = context;
     if !call.request.query.is_empty()
         || call.payload.len() > 512 * 1024
@@ -203,9 +201,9 @@ async fn route(context: Context<'_>, call: TypedCall<ManagementRequest>) -> Resu
         .clone()
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     match (call.request.method.as_str(), call.request.path.as_str()) {
-        ("GET", "api/active-compaction") => active_compaction::get(host, compaction).await,
+        ("GET", "api/active-compaction") => active_compaction::get(host).await,
         ("POST", "api/active-compaction/save") => {
-            active_compaction::save(host, compaction, api::decode(&call.payload)?).await
+            active_compaction::save(host, api::decode(&call.payload)?).await
         }
         ("POST", "api/key-models/get") => key_models::get(host, api::decode(&call.payload)?).await,
         ("POST", "api/key-models/save") => {

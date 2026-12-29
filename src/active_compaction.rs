@@ -9,7 +9,9 @@ use gateway_plugin_sdk::{
     PluginFault,
     call::{
         host::{STATE_DELETE, StateDeleteRequest, StateDeleteResult},
-        middleware::{MiddlewareBodyFrame, MiddlewareBodyFraming, MiddlewareTransport},
+        middleware::{
+            AccountRelation, MiddlewareBodyFrame, MiddlewareBodyFraming, MiddlewareTransport,
+        },
     },
     client::{HostClient, MiddlewareResponse, RequestCall},
 };
@@ -105,24 +107,7 @@ impl Tracker {
 
 #[derive(Default)]
 pub struct Runtime {
-    config: tokio::sync::Mutex<Option<Arc<Configuration>>>,
     tracker: Mutex<Tracker>,
-}
-
-impl Runtime {
-    async fn configuration(
-        &self,
-        host: &HostClient,
-    ) -> std::result::Result<Arc<Configuration>, PluginFault> {
-        let mut cached = self.config.lock().await;
-        if let Some(config) = cached.as_ref() {
-            return Ok(Arc::clone(config));
-        }
-        let (_, config) = load(host).await?;
-        let config = Arc::new(config);
-        *cached = Some(Arc::clone(&config));
-        Ok(config)
-    }
 }
 
 fn valid_id(value: &str) -> bool {
@@ -137,16 +122,13 @@ async fn load(host: &HostClient) -> std::result::Result<(Option<u64>, Configurat
     Ok((version, value.unwrap_or_default()))
 }
 
-pub async fn get(host: &HostClient, runtime: &Runtime) -> Result<Value> {
+pub async fn get(host: &HostClient) -> Result<Value> {
     let accounts = accounts::directory(host, None).await?;
-    let mut cached = runtime.config.lock().await;
     let (version, value) = load(host).await?;
-    *cached = Some(Arc::new(value.clone()));
-    drop(cached);
     Ok(json!({"version": version, "value": value, "accounts": accounts}))
 }
 
-pub async fn save(host: &HostClient, runtime: &Runtime, input: Save) -> Result<Value> {
+pub async fn save(host: &HostClient, input: Save) -> Result<Value> {
     let ids = &input.value.account_ids;
     if input.value.enabled && ids.is_empty() {
         return Err(ApiError::invalid("开启主动压缩前请至少选择一个上游"));
@@ -162,8 +144,6 @@ pub async fn save(host: &HostClient, runtime: &Runtime, input: Save) -> Result<V
     if serde_json::to_vec(&input.value)?.len() > 60 * 1024 {
         return Err(ApiError::invalid("主动压缩配置超过保存容量"));
     }
-    let mut cached = runtime.config.lock().await;
-    *cached = None;
     let (current_version, _) = load(host).await?;
     if current_version != input.expected_version {
         return Err(ApiError::conflict("主动压缩配置已更新，请重新读取后修改"));
@@ -189,12 +169,7 @@ pub async fn save(host: &HostClient, runtime: &Runtime, input: Save) -> Result<V
     } else {
         Some(state::put(host, NAMESPACE, KEY, current_version, &input.value).await?)
     };
-    let response = json!({
-        "version": version,
-        "value": input.value,
-    });
-    *cached = Some(Arc::new(input.value));
-    Ok(response)
+    Ok(json!({"version": version, "value": input.value}))
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -345,16 +320,15 @@ struct CompactionPlan {
 }
 
 impl CompactionPlan {
-    fn prepare(runtime: &Arc<Runtime>, call: &RequestCall, config: &Configuration) -> Option<Self> {
+    async fn prepare(runtime: &Arc<Runtime>, call: &RequestCall) -> Option<Self> {
         let head = &call.request.head;
-        if !config.enabled
-            || head.operation != "generate"
-            || head.transport == MiddlewareTransport::Internal
-        {
+        if head.operation != "generate" || head.transport == MiddlewareTransport::Internal {
             return None;
         }
         let account_id = head.account_id.as_deref()?;
-        if !config.account_ids.iter().any(|id| id == account_id) {
+        // 其他节点也能修改开关。读取失败时跳过压缩信号，继续转发原请求。
+        let (_, config) = load(&call.host).await.ok()?;
+        if !config.enabled || !config.account_ids.iter().any(|id| id == account_id) {
             return None;
         }
         let body: Value = serde_json::from_slice(&call.request.body).ok()?;
@@ -369,6 +343,8 @@ impl CompactionPlan {
         let previous = metrics
             .previous_response_id
             .as_ref()
+            // 即使账号 ID 未变，宿主也可能因 OAuth 身份变化判定原续接归属冲突。
+            .filter(|_| head.account_relation != AccountRelation::Different)
             .and_then(|id| tracker.responses.get(&format!("{scope}{id}")))
             .copied()
             .unwrap_or_default();
@@ -671,11 +647,7 @@ pub async fn middleware(
     runtime: Arc<Runtime>,
     call: RequestCall,
 ) -> std::result::Result<MiddlewareResponse, PluginFault> {
-    // 主动压缩读取配置失败时降级放行，不中断正常上游请求
-    let plan = match runtime.configuration(&call.host).await {
-        Ok(config) => CompactionPlan::prepare(&runtime, &call, &config),
-        Err(_) => None,
-    };
+    let plan = CompactionPlan::prepare(&runtime, &call).await;
 
     let mut response = call.next.run(call.request).await?;
     let Some(plan) = plan else {
